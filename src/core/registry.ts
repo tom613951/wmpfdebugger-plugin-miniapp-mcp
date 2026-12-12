@@ -128,8 +128,8 @@ export class MiniappRegistry {
         if (apps.length === 1) {
             return apps[0]!;
         }
-        // Keep the legacy single-target workflow usable: with several miniapps
-        // connected, a call without appId targets the most recent one.
+        // With several miniapps connected, a call without appId targets the
+        // most recent one.
         return apps[apps.length - 1]!;
     }
 

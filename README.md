@@ -8,7 +8,7 @@
 - `miniapp.connect()`，为每个小程序维护独立 CDP 会话
 - `@modelcontextprotocol/sdk` 的 `StdioServerTransport`
 
-插件不依赖旧版 `127.0.0.1:62000` CDP 代理；同一个小程序连接可以同时看到多个已连接小程序，并通过可选参数 `appId` 选择目标。
+插件不依赖 `127.0.0.1:62000` CDP 代理；同一个小程序连接可以同时看到多个已连接小程序，并通过可选参数 `appId` 选择目标。
 
 ## 安装
 
@@ -37,7 +37,7 @@ DSH 配置示例：
 ```json
 {
   "mcpServers": {
-    "miniapp-reverse": {
+    "miniapp-mcp": {
       "command": "npx",
       "args": [
         "tsx",
@@ -54,7 +54,7 @@ DSH 配置示例：
 
 - 插件依赖 WMPFDebugger 自身的微信 WMPF hook，因此 MCP 客户端启动的实际上就是 WMPFDebugger 进程。
 - 不要在同一端口上启动第二个 WMPFDebugger 实例；`9421` 与 `62000` 由当前进程独占。
-- 若将本插件用于替换旧版 `miniapp-reverse` MCP，请将 MCP Server 名配置为 `miniapp-reverse`。
+- MCP Server 名可自由配置，建议使用 `miniapp-mcp`。
 
 ## 工具
 
@@ -119,15 +119,6 @@ DSH 配置示例：
 | 工具 | 说明 |
 |---|---|
 | `send_cdp_command` | 发送任意 CDP 命令，用于补偿未封装的能力 |
-
-## 与旧版 `miniapp-reverse` MCP 的关系
-
-本插件覆盖旧版 `miniapp-reverse` MCP 的全部 25 个工具，并新增：
-
-- `list_miniapps`
-- `send_cdp_command`
-
-迁移后的工具同时接受旧版常用的下划线参数名，例如 `request_id`、`script_id`、`url_filter`、`breakpoint_id`、`event_name`、`page_size` 等。
 
 所有面向单个小程序的工具都支持可选参数 `appId`。未传入 `appId` 时，默认使用最近连接的小程序。
 
