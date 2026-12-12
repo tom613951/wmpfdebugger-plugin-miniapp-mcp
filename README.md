@@ -1,68 +1,165 @@
 # wmpfdebugger-plugin-miniapp-mcp
 
-A [WMPFDebugger](https://github.com/evi0s/WMPFDebugger) plugin that exposes the connected WeChat Mini Programs as an MCP server over stdio.
+将 WMPFDebugger 已连接的微信小程序以 stdio MCP Server 的形式提供给 AI 客户端。
 
-The plugin is loaded inside WMPFDebugger and uses the plugin API directly, so it can see every connected miniapp — including several miniapps at the same time. It does not depend on the legacy `127.0.0.1:62000` CDP proxy.
+插件运行于 WMPFDebugger 进程内部，直接使用 WMPFDebugger v0.2 插件 API：
 
-## Usage
+- `context.miniapps` 与 `onMiniAppConnected()`
+- `miniapp.connect()`，为每个小程序维护独立 CDP 会话
+- `@modelcontextprotocol/sdk` 的 `StdioServerTransport`
 
-The MCP server is started by WMPFDebugger itself. Point your MCP client at WMPFDebugger, with this plugin loaded:
+插件不依赖旧版 `127.0.0.1:62000` CDP 代理；同一个小程序连接可以同时看到多个已连接小程序，并通过可选参数 `appId` 选择目标。
+
+## 安装
+
+插件尚未发布到 npm，可直接从 GitHub 安装到 WMPFDebugger 插件目录：
 
 ```bash
-# install into the WMPFDebugger plugin project
 npm install --prefix ~/.wmpfdebugger/plugins github:tom613951/wmpfdebugger-plugin-miniapp-mcp
 ```
 
-Then launch WMPFDebugger with this plugin, either directly or as the stdio MCP server of your MCP client:
+安装后插件位于：
 
-```bash
-# from a WMPFDebugger source checkout
-npx tsx src/index.ts --plugin ~/.wmpfdebugger/plugins/node_modules/wmpfdebugger-plugin-miniapp-mcp
+```text
+~/.wmpfdebugger/plugins/node_modules/wmpfdebugger-plugin-miniapp-mcp
 ```
 
-In DSH, use a stdio MCP server whose command is the WMPFDebugger launch command above. Replace the path with your own WMPFDebugger checkout; the plugin is resolved from `~/.wmpfdebugger/plugins`.
+## 使用
 
-The MCP client starts WMPFDebugger, so do not launch a second WMPFDebugger instance on the same `9421` / `62000` ports.
+MCP Server 由 WMPFDebugger 进程自身提供。MCP 客户端应以 stdio 方式启动 WMPFDebugger，并加载本插件：
 
-## Tools
+```bash
+npx tsx <WMPFDebugger 源码目录>/src/index.ts --plugin ~/.wmpfdebugger/plugins/node_modules/wmpfdebugger-plugin-miniapp-mcp
+```
 
-| Tool | Description |
+DSH 配置示例：
+
+```json
+{
+  "mcpServers": {
+    "miniapp-reverse": {
+      "command": "npx",
+      "args": [
+        "tsx",
+        "<WMPFDebugger 源码目录>/src/index.ts",
+        "--plugin",
+        "~/.wmpfdebugger/plugins/node_modules/wmpfdebugger-plugin-miniapp-mcp"
+      ]
+    }
+  }
+}
+```
+
+注意：
+
+- 插件依赖 WMPFDebugger 自身的微信 WMPF hook，因此 MCP 客户端启动的实际上就是 WMPFDebugger 进程。
+- 不要在同一端口上启动第二个 WMPFDebugger 实例；`9421` 与 `62000` 由当前进程独占。
+- 若将本插件用于替换旧版 `miniapp-reverse` MCP，请将 MCP Server 名配置为 `miniapp-reverse`。
+
+## 工具
+
+### 小程序与目标
+
+| 工具 | 说明 |
 |---|---|
-| `list_miniapps` | List the connected miniapps |
-| `list_targets` | List CDP targets for one or all miniapps |
-| `switch_target` | Select an AppService / WebView target of a miniapp |
-| `evaluate_script` | Evaluate JavaScript in a miniapp |
-| `list_network_requests` | Capture and list XHR/Fetch requests |
-| `get_response_body` | Read a response body |
-| `get_request_post_data` | Read a request POST body |
-| `get_request_initiator` | Read a request's initiator stack |
-| `list_scripts` | List parsed scripts |
-| `get_script_source` | Read a script's source, with line/offset slicing |
-| `save_script_source` | Save a script source (or WASM binary) to disk |
-| `search_in_sources` | Search loaded scripts by string or regex |
-| `get_websocket_messages` | List WebSocket connections and frames |
-| `break_on_xhr` | Set an XHR breakpoint |
-| `resume_execution` | Resume a paused target |
-| `get_paused_info` | Read the paused call stack and scope variables |
-| `set_breakpoint_on_text` | Find text and set a code breakpoint on the first match |
-| `remove_breakpoints` | Remove code, XHR, or event-listener breakpoints |
-| `list_breakpoints` | List active breakpoints |
-| `set_event_listener_breakpoint` | Pause on a DOM event |
-| `remove_event_listener_breakpoint` | Remove a DOM event breakpoint |
-| `step` | Step over, into, or out |
-| `get_runtime_events` | Read console, exception, and execution-context events |
-| `start_cpu_profile` | Start V8 CPU profiling |
-| `stop_cpu_profile` | Stop V8 CPU profiling and summarize hot functions |
-| `precise_coverage` | Start, take, or stop precise coverage |
-| `send_cdp_command` | Send any CDP command as an escape hatch |
+| `list_miniapps` | 列出当前已连接的小程序 |
+| `list_targets` | 列出一个小程序或全部小程序的 CDP 目标 |
+| `switch_target` | 切换小程序内部目标（如 AppService、WebView） |
 
-Every tool that operates on a selected miniapp accepts an optional `appId`; without it, the most recently connected miniapp is used.
+### 网络
 
-## Development
+| 工具 | 说明 |
+|---|---|
+| `list_network_requests` | 采集并列出 XHR / Fetch 请求 |
+| `get_response_body` | 读取响应体 |
+| `get_request_post_data` | 读取请求 POST 数据 |
+| `get_request_initiator` | 读取请求的 initiator 调用栈 |
+
+### 脚本
+
+| 工具 | 说明 |
+|---|---|
+| `evaluate_script` | 在小程序中执行 JavaScript |
+| `list_scripts` | 列出已解析脚本 |
+| `get_script_source` | 读取脚本源码，支持行号或字节偏移切片 |
+| `save_script_source` | 将脚本源码或 WASM 二进制保存到本地 |
+| `search_in_sources` | 按字符串或正则搜索已加载脚本 |
+
+### 调试器
+
+| 工具 | 说明 |
+|---|---|
+| `break_on_xhr` | 设置 XHR 断点 |
+| `resume_execution` | 恢复被暂停的执行 |
+| `get_paused_info` | 读取暂停时的调用栈与作用域变量 |
+| `set_breakpoint_on_text` | 搜索文本并在首个匹配位置设置代码断点 |
+| `remove_breakpoints` | 删除代码、XHR 或事件监听断点 |
+| `list_breakpoints` | 列出当前断点 |
+| `set_event_listener_breakpoint` | 在指定 DOM 事件上暂停 |
+| `remove_event_listener_breakpoint` | 删除 DOM 事件监听断点 |
+| `step` | 单步执行（over / into / out） |
+
+### 运行时与性能
+
+| 工具 | 说明 |
+|---|---|
+| `get_runtime_events` | 读取 console、异常与执行上下文事件 |
+| `start_cpu_profile` | 开始 V8 CPU 性能采样 |
+| `stop_cpu_profile` | 停止采样并汇总热点函数 |
+| `precise_coverage` | 开始、获取或停止精确覆盖率统计 |
+
+### WebSocket
+
+| 工具 | 说明 |
+|---|---|
+| `get_websocket_messages` | 列出 WebSocket 连接或读取指定连接的帧 |
+
+### 通用
+
+| 工具 | 说明 |
+|---|---|
+| `send_cdp_command` | 发送任意 CDP 命令，用于补偿未封装的能力 |
+
+## 与旧版 `miniapp-reverse` MCP 的关系
+
+本插件覆盖旧版 `miniapp-reverse` MCP 的全部 25 个工具，并新增：
+
+- `list_miniapps`
+- `send_cdp_command`
+
+迁移后的工具同时接受旧版常用的下划线参数名，例如 `request_id`、`script_id`、`url_filter`、`breakpoint_id`、`event_name`、`page_size` 等。
+
+所有面向单个小程序的工具都支持可选参数 `appId`。未传入 `appId` 时，默认使用最近连接的小程序。
+
+## 开发
 
 ```bash
 npm install
 npm run build
+npm test
 ```
 
-The package is part of the `WMPFDebugger-Plugins` workspace.
+源码结构：
+
+```text
+src/
+  index.ts           插件入口与 MCP Server 生命周期
+  core/
+    types.ts         共享类型
+    utils.ts         通用工具函数
+    registry.ts      小程序连接、目标选择与 CDP 状态
+  tools/
+    targets.ts       小程序与目标
+    evaluate.ts      JavaScript 执行
+    network.ts       网络请求
+    scripts.ts       脚本
+    websocket.ts     WebSocket
+    debugger.ts      断点与暂停状态
+    runtime.ts       runtime events / profiler / coverage
+    cdp.ts           通用 CDP 命令
+    index.ts         工具注册汇总
+```
+
+## 许可证
+
+GPL-2.0-only
