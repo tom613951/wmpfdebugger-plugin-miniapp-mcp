@@ -54,6 +54,7 @@ DSH 配置示例：
 
 - 插件依赖 WMPFDebugger 自身的微信 WMPF hook，因此 MCP 客户端启动的实际上就是 WMPFDebugger 进程。
 - 不要在同一端口上启动第二个 WMPFDebugger 实例；`9421` 与 `62000` 由当前进程独占。
+- 不要在本 MCP Server 已运行时使用宿主提供的“测试连接”再次拉起进程；stdio 测试会新建 WMPFDebugger，并因 `9421` / `62000` 已占用而失败。请直接调用 `list_miniapps` 验证连接，或先停用 MCP Server 再测试。
 - MCP Server 名可自由配置，建议使用 `miniapp-mcp`。
 
 ## 工具
