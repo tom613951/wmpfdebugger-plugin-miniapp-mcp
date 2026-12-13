@@ -32,23 +32,20 @@ MCP Server 由 WMPFDebugger 进程自身提供。MCP 客户端应以 stdio 方�
 npx tsx <WMPFDebugger 源码目录>/src/index.ts --plugin ~/.wmpfdebugger/plugins/node_modules/wmpfdebugger-plugin-miniapp-mcp
 ```
 
-DSH 配置示例：
+DSH 0.2.3 及以后使用官方 `dsh-mcp-manager`。在 `cordis.patch.yml` 的 `mcp-manager.config.servers` 中合并以下条目（不要删除已有服务器）：
 
-```json
-{
-  "mcpServers": {
-    "miniapp-mcp": {
-      "command": "npx",
-      "args": [
-        "tsx",
-        "<WMPFDebugger 源码目录>/src/index.ts",
-        "--plugin",
-        "~/.wmpfdebugger/plugins/node_modules/wmpfdebugger-plugin-miniapp-mcp"
-      ]
-    }
-  }
-}
+```yaml
+miniapp-mcp:
+  transport: stdio
+  command: npx
+  args:
+    - tsx
+    - <WMPFDebugger 源码目录>\src\index.ts
+    - --plugin
+    - <WMPFDebugger 插件安装目录>\node_modules\wmpfdebugger-plugin-miniapp-mcp
 ```
+
+`<WMPFDebugger 插件安装目录>` 通常为 `%USERPROFILE%\.wmpfdebugger\plugins`；请写绝对路径，不要依赖 shell 展开。
 
 注意：
 

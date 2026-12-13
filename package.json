@@ -15,6 +15,7 @@
   "scripts": {
     "build": "tsc -p .",
     "test": "npm run build && node test/core-smoke.mjs",
+    "prepare": "npm run build",
     "prepack": "npm run build"
   },
   "dependencies": {
