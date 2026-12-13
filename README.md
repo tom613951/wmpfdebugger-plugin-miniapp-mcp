@@ -37,9 +37,9 @@ DSH 0.2.3 及以后使用官方 `dsh-mcp-manager`。在 `cordis.patch.yml` 的 `
 ```yaml
 miniapp-mcp:
   transport: stdio
-  command: npx
+  command: node
   args:
-    - tsx
+    - <WMPFDebugger 源码目录>\node_modules\tsx\dist\cli.mjs
     - <WMPFDebugger 源码目录>\src\index.ts
     - --plugin
     - <WMPFDebugger 插件安装目录>\node_modules\wmpfdebugger-plugin-miniapp-mcp
