@@ -24,7 +24,16 @@ const plugin: Plugin = {
             version: "0.1.0",
         });
         registerTools(server, registry);
-        await server.connect(new StdioServerTransport());
+        const transport = new StdioServerTransport();
+        await server.connect(transport);
+        const protocolOnClose = transport.onclose;
+        transport.onclose = () => {
+            protocolOnClose?.();
+            pluginContext.logger.info(
+                "MCP transport closed; shutting down WMPFDebugger",
+            );
+            setTimeout(() => process.exit(0), 50);
+        };
         context.logger.info("MCP server listening on stdio");
     },
 
