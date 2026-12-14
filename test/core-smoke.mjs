@@ -5,6 +5,7 @@ import { readFile, unlink } from "node:fs/promises";
 import { MiniappRegistry } from "../dist/index.js";
 
 let eventListener;
+let lastEvalParams;
 const emit = (event) => eventListener?.(event);
 
 const cdp = {
@@ -26,16 +27,36 @@ const cdp = {
                             title: "AppService",
                             url: "https://servicewechat.com/wx123/1/appservice.html",
                         },
+                        {
+                            targetId: "t-foreign",
+                            type: "page",
+                            title: "AppIndex",
+                            url: "https://servicewechat.com/wx999/1/page-frame.html",
+                        },
                     ],
                 };
             case "Target.attachToTarget":
                 return { sessionId: "s-app" };
             case "Runtime.evaluate":
+                lastEvalParams = params;
+                if (String(params?.expression ?? "").includes("typeof getApp")) {
+                    return { result: { value: params?.contextId === 4 } };
+                }
                 return { result: { type: "number", value: 2 } };
             case "Runtime.enable":
                 emit({
                     method: "Runtime.consoleAPICalled",
                     params: { type: "log", args: [{ value: "hello" }] },
+                    sessionId,
+                });
+                emit({
+                    method: "Runtime.executionContextCreated",
+                    params: { context: { id: 1, origin: "render" } },
+                    sessionId,
+                });
+                emit({
+                    method: "Runtime.executionContextCreated",
+                    params: { context: { id: 4, origin: "appservice" } },
                     sessionId,
                 });
                 return {};
@@ -212,10 +233,24 @@ assert.equal(miniApps[0].appId, "wx123");
 
 const targets = JSON.parse(await mcp.listTargets());
 assert.equal(targets[0].targets.length, 2);
+assert.equal(
+    targets[0].targets.some((target) => target.targetId === "t-foreign"),
+    false,
+);
+
+const targetsWithForeign = JSON.parse(await mcp.listTargets(undefined, true));
+assert.equal(targetsWithForeign[0].targets.length, 3);
+assert.equal(
+    targetsWithForeign[0].targets.find((target) => target.targetId === "t-foreign")
+        .foreign,
+    true,
+);
+await assert.rejects(() => mcp.switchTarget("t-foreign"));
 
 await mcp.switchTarget("t-app");
 const evaluated = JSON.parse(await mcp.evaluateScript("1 + 1"));
 assert.equal(evaluated.result.value, 2);
+assert.equal(lastEvalParams.contextId, 4);
 
 const requestPage = JSON.parse(await mcp.listNetworkRequests(undefined, 0));
 assert.equal(requestPage.requests.length, 1);

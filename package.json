@@ -1,6 +1,6 @@
 {
   "name": "wmpfdebugger-plugin-miniapp-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "WMPFDebugger plugin: expose WeChat Mini Program CDP sessions through an MCP server",
   "main": "dist/index.js",
   "files": [

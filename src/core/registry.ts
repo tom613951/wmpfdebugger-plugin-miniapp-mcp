@@ -377,11 +377,33 @@ export class MiniappRegistry {
         return targets;
     }
 
+    /** AppId carried by a target URL, e.g. servicewechat.com/wx123/... */
+    targetAppId(target: TargetInfo): string | undefined {
+        return /servicewechat\.com\/(wx[0-9a-zA-Z]+)\//.exec(target.url)?.[1];
+    }
+
+    /** A target that provably belongs to a different miniapp than this session. */
+    private isForeignTarget(app: AppRecord, target: TargetInfo): boolean {
+        const ownAppId = app.miniapp.appId;
+        const targetAppId = this.targetAppId(target);
+        return (
+            ownAppId !== undefined &&
+            targetAppId !== undefined &&
+            targetAppId !== ownAppId
+        );
+    }
+
     async attachTarget(app: AppRecord, targetId: string): Promise<string | undefined> {
         const targets = await this.loadTargets(app);
         const target = targets.find((candidate) => candidate.targetId === targetId);
         if (!target) {
             throw new Error(`Target not found: ${targetId}`);
+        }
+        if (this.isForeignTarget(app, target)) {
+            throw new Error(
+                `Refusing to attach target ${targetId}: it belongs to another miniapp ` +
+                    `(${this.targetAppId(target)}). Select that miniapp through appId instead.`,
+            );
         }
 
         if (targetId === app.miniapp.target.targetId) {
@@ -434,6 +456,7 @@ export class MiniappRegistry {
         app.runtimeConsole.length = 0;
         app.runtimeExceptions.length = 0;
         app.executionContexts.clear();
+        app.logicContextId = undefined;
         app.profilerActive = false;
         app.coverageActive = false;
     }
@@ -441,13 +464,11 @@ export class MiniappRegistry {
     async ensureSelectedTarget(app: AppRecord): Promise<void> {
         if (app.selectedTargetId !== undefined) return;
         const targets = await this.loadTargets(app);
-        const appId = app.miniapp.appId;
-        const ownTargets =
-            appId !== undefined
-                ? targets.filter((target) =>
-                      target.url.includes(`servicewechat.com/${appId}/`),
-                  )
-                : [];
+        // Newer WMPF runtimes return a process-wide target list: it contains pages of
+        // every connected miniapp. Never let that steer this session to a foreign app.
+        const ownTargets = targets.filter(
+            (target) => !this.isForeignTarget(app, target),
+        );
         const preferred =
             ownTargets.find(
                 (target) =>
@@ -462,22 +483,15 @@ export class MiniappRegistry {
             ) ??
             ownTargets.find(
                 (target) => target.targetId === app.miniapp.target.targetId,
-            ) ??
-            targets.find(
-                (target) =>
-                    target.url.includes("appservice.html") &&
-                    !target.url.includes("preload-"),
-            ) ??
-            targets.find(
-                (target) =>
-                    target.url.includes("page-frame.html") &&
-                    target.title === "AppIndex" &&
-                    !target.url.includes("preload-"),
-            ) ??
-            targets.find((target) => target.targetId === app.miniapp.target.targetId) ??
-            targets[0];
+            );
         if (preferred !== undefined) {
             await this.attachTarget(app, preferred.targetId);
+            return;
+        }
+        // Hidden page target: fall back to the session's own root target.
+        const fallbackId = app.miniapp.target.targetId;
+        if (fallbackId) {
+            this.selectTarget(app, fallbackId, undefined);
         }
     }
 
@@ -521,7 +535,7 @@ export class MiniappRegistry {
         );
     }
 
-    async listTargets(appId?: string): Promise<string> {
+    async listTargets(appId?: string, includeForeign = false): Promise<string> {
         const apps = appId === undefined ? await this.allApps() : [await this.app(appId)];
         const result: Array<{
             appId: string | undefined;
@@ -530,10 +544,20 @@ export class MiniappRegistry {
             selectedTargetId?: string;
         }> = [];
         for (const app of apps) {
+            const targets = (await this.loadTargets(app))
+                .filter(
+                    (target) =>
+                        includeForeign || !this.isForeignTarget(app, target),
+                )
+                .map((target) => ({
+                    ...target,
+                    appId: this.targetAppId(target),
+                    foreign: this.isForeignTarget(app, target),
+                }));
             result.push({
                 appId: app.miniapp.appId,
                 id: app.miniapp.id,
-                targets: await this.loadTargets(app),
+                targets,
                 selectedTargetId: app.selectedTargetId,
             });
         }
@@ -578,6 +602,13 @@ export class MiniappRegistry {
                 return pretty(result);
             }
         }
+        if (contextId === undefined) {
+            // The page target exposes several execution contexts; only one hosts the
+            // miniapp logic layer (getApp/wx). Pick it so `evaluate_script` works out
+            // of the box on WMPF builds that no longer expose a separate
+            // appservice.html target.
+            contextId = await this.logicContextId(app);
+        }
         const params: Record<string, unknown> = {
             expression,
             awaitPromise,
@@ -591,6 +622,56 @@ export class MiniappRegistry {
             app.selectedSessionId,
         );
         return pretty(result);
+    }
+
+    /** Execution context that hosts the miniapp logic layer, cached per target. */
+    async logicContextId(app: AppRecord): Promise<number | undefined> {
+        if (
+            app.logicContextId !== undefined &&
+            app.executionContexts.has(app.logicContextId)
+        ) {
+            return app.logicContextId;
+        }
+        await this.ensureRuntime(app);
+        for (let i = 0; i < 4 && app.executionContexts.size === 0; i += 1) {
+            await delay(80);
+        }
+        if (app.executionContexts.size === 0) {
+            // Runtime.enable may already have been sent before a target switch, so
+            // no executionContextCreated events arrive. Re-enable to get a fresh burst.
+            app.runtimeEnabled.delete(app.selectedSessionId ?? "root");
+            await this.ensureRuntime(app);
+            await delay(120);
+        }
+        const ids = [...app.executionContexts.keys()].slice(0, 24);
+        if (ids.length === 0) return undefined;
+
+        const probes = await Promise.all(
+            ids.map(async (id) => {
+                try {
+                    const response = asRecord(
+                        await app.cdp.send(
+                            "Runtime.evaluate",
+                            {
+                                expression:
+                                    "(() => typeof getApp === 'function' && typeof wx !== 'undefined')()",
+                                contextId: id,
+                                returnByValue: true,
+                            },
+                            app.selectedSessionId,
+                        ),
+                    );
+                    return asRecord(response.result).value === true
+                        ? id
+                        : undefined;
+                } catch {
+                    return undefined;
+                }
+            }),
+        );
+        const found = probes.find((value) => value !== undefined);
+        if (found !== undefined) app.logicContextId = found;
+        return found;
     }
 
     async listNetworkRequests(

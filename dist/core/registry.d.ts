@@ -12,6 +12,10 @@ export declare class MiniappRegistry {
     app(appId?: string): Promise<AppRecord>;
     onEvent(app: AppRecord, event: CdpEvent): void;
     loadTargets(app: AppRecord): Promise<TargetInfo[]>;
+    /** AppId carried by a target URL, e.g. servicewechat.com/wx123/... */
+    targetAppId(target: TargetInfo): string | undefined;
+    /** A target that provably belongs to a different miniapp than this session. */
+    private isForeignTarget;
     attachTarget(app: AppRecord, targetId: string): Promise<string | undefined>;
     selectTarget(app: AppRecord, targetId: string, sessionId: string | undefined): void;
     ensureSelectedTarget(app: AppRecord): Promise<void>;
@@ -20,9 +24,11 @@ export declare class MiniappRegistry {
     ensureDebugger(app: AppRecord): Promise<void>;
     ensureRuntime(app: AppRecord): Promise<void>;
     listMiniapps(): Promise<string>;
-    listTargets(appId?: string): Promise<string>;
+    listTargets(appId?: string, includeForeign?: boolean): Promise<string>;
     switchTarget(targetId: string, appId?: string): Promise<string>;
     evaluateScript(expression: string, appId?: string, awaitPromise?: boolean, returnByValue?: boolean, contextId?: number, frameIndex?: number): Promise<string>;
+    /** Execution context that hosts the miniapp logic layer, cached per target. */
+    logicContextId(app: AppRecord): Promise<number | undefined>;
     listNetworkRequests(appId?: string, waitMs?: number, pageSize?: number, pageIdx?: number, urlFilter?: string, resourceTypes?: string[], reqid?: string, clearExisting?: boolean): Promise<string>;
     getResponseBody(requestId: string, appId?: string): Promise<string>;
     getRequestPostData(requestId: string, appId?: string): Promise<string>;

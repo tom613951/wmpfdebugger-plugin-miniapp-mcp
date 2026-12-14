@@ -4,6 +4,10 @@ export type TargetInfo = {
     type: string;
     title: string;
     url: string;
+    /** AppId parsed from the target URL (servicewechat.com/<appId>/...), when available. */
+    appId?: string;
+    /** True when the target belongs to a different miniapp than the selected one. */
+    foreign?: boolean;
 };
 export type ScriptInfo = {
     scriptId: string;
@@ -94,6 +98,8 @@ export type AppRecord = {
     runtimeConsole: unknown[];
     runtimeExceptions: unknown[];
     executionContexts: Map<number, unknown>;
+    /** Cached execution context id that hosts the miniapp logic layer (has getApp()). */
+    logicContextId?: number;
     profilerActive: boolean;
     coverageActive: boolean;
 };

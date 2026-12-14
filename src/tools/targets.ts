@@ -15,17 +15,30 @@ export function registerTargets(server: McpServer, registry: MiniappRegistry): v
             "list_targets",
             {
                 description:
-                    "List CDP targets of one miniapp or all connected miniapps.",
-                inputSchema: { appId: z.string().optional() },
+                    "List CDP targets of one miniapp or all connected miniapps. " +
+                    "Targets belonging to other miniapps are hidden by default " +
+                    "(pass include_foreign to show them).",
+                inputSchema: {
+                    appId: z.string().optional(),
+                    includeForeign: z.boolean().optional(),
+                    include_foreign: z.boolean().optional(),
+                },
             },
-            async ({ appId }) => run(() => registry.listTargets(appId)),
+            async ({ appId, includeForeign, include_foreign }) =>
+                run(() =>
+                    registry.listTargets(
+                        appId,
+                        includeForeign ?? include_foreign ?? false,
+                    ),
+                ),
         );
 
         server.registerTool(
             "switch_target",
             {
                 description:
-                    "Select an AppService or WebView target of a miniapp for the following calls.",
+                    "Select an AppService or WebView target of a miniapp for the following calls. " +
+                    "Attaching to a target of another miniapp is refused; switch that miniapp with appId instead.",
                 inputSchema: {
                     targetId: z.string().optional(),
                     target_id: z.string().optional(),
