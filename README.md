@@ -53,6 +53,15 @@ miniapp-mcp:
 - 不要在同一端口上启动第二个 WMPFDebugger 实例；`9421` 与 `62000` 由当前进程独占。
 - 不要在本 MCP Server 已运行时使用宿主提供的“测试连接”再次拉起进程；stdio 测试会新建 WMPFDebugger，并因 `9421` / `62000` 已占用而失败。请直接调用 `list_miniapps` 验证连接，或先停用 MCP Server 再测试。
 - MCP Server 名可自由配置，建议使用 `miniapp-mcp`。
+- 插件同时兼容 `stdin` EOF 自动退出与宿主的完整 `shutdown()` 流程，避免 MCP 客户端断开后残留后台进程。
+
+### 懒 attach（可选宿主能力）
+
+插件默认声明 `lazyAttach: true`，并在 `refreshApps()` 中通过特性探测调用可选的 `context.ensureAttached?.()`：
+
+- **搭配支持 `lazyAttach` / `ensureAttached` 的 `WMPFDebugger` 宿主时**（例如启用相应 `plugin-api` v1 扩展或传入 `--lazy-attach`）：微信未启动时 MCP Server 也会正常完成 stdio 握手并常驻，不会反复退出重连；首次调用工具时才 attach 到 `WeChatAppEx.exe`，微信未运行则返回工具错误并保持存活，微信退出后下次调用会按需重新 attach。
+- **搭配未提供上述可选字段的上游 `WMPFDebugger v0.2.2` 时**：保持向后兼容，仍在启动时直接 attach。
+- **注入时机说明**：Frida hook 只会拦截注入之后启动的小程序调试通道；若首次工具调用注入前小程序已经打开，需要将其关闭后重新打开一次才能连入调试器。
 
 ## 工具
 
@@ -135,9 +144,7 @@ miniapp-mcp:
    `wx` / `getApp` 的那个 id）。未传 `context_id` 时，落到非逻辑上下文会看到
    `getCurrentPages is not defined` 之类的报错。
 
-3. **小程序重载会产生新的 MiniApp 实例**：切地址、`reLaunch`、换微信号都会让小程序
-   重新连接，旧实例的 `target_id` / `session_id` 随之失效。工具调用应始终按 `appId`
-   重新解析；不要跨重载复用旧 id。
+3. **生命周期（WMPFDebugger v0.2.2 起）**：小程序每加载一个页面（含切地址、`reLaunch`）会新建调试连接，但调试器会把同一个 `MiniApp` 的 CDP 会话（含断点、Network 等状态）自动续接到新连接上，`onMiniAppConnected` 不会重入，旧 `target_id` / `session_id` 不因页面加载自动失效。只有**关闭后重新打开**（或换微信号/换账号）才是新的 `MiniApp` 实例：旧实例在运行时离开约 3 秒后关闭并触发 `onClose`，此后旧 id 失效。工具调用始终按 `appId` 解析；工具报 target/request 不存在或实例 `closed` 时再重新 `list_miniapps` / `list_targets`，不跨实例复用旧 id。
 
 4. **本插件不占用 `127.0.0.1:62000`**：它与该 CDP 代理互不影响。需要注意 62000
    的“裸地址只连最后接入的小程序”是代理自身行为，不要把两者的会话语义混在一起。
