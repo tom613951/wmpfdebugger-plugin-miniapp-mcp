@@ -10,15 +10,19 @@ const utils_js_1 = require("./utils.js");
 class MiniappRegistry {
     context;
     apps = new Map();
+    pendingApps = new Map();
+    stopped = false;
     constructor(context) {
         this.context = context;
     }
     async start() {
+        this.stopped = false;
         for (const miniapp of this.context.miniapps) {
             await this.addMiniApp(miniapp);
         }
     }
     async stop() {
+        this.stopped = true;
         for (const app of this.apps.values()) {
             try {
                 app.cdp.close();
@@ -30,9 +34,31 @@ class MiniappRegistry {
         this.apps.clear();
     }
     async addMiniApp(miniapp) {
-        if (this.apps.has(miniapp.id))
+        if (this.stopped || this.apps.has(miniapp.id))
             return;
+        const existing = this.pendingApps.get(miniapp.id);
+        if (existing !== undefined) {
+            return existing;
+        }
+        const task = this.connectMiniApp(miniapp).finally(() => {
+            if (this.pendingApps.get(miniapp.id) === task) {
+                this.pendingApps.delete(miniapp.id);
+            }
+        });
+        this.pendingApps.set(miniapp.id, task);
+        return task;
+    }
+    async connectMiniApp(miniapp) {
         const cdp = await miniapp.connect();
+        if (this.stopped || miniapp.closed || this.apps.has(miniapp.id)) {
+            try {
+                cdp.close();
+            }
+            catch {
+                // ignore close errors during race cleanup
+            }
+            return;
+        }
         const app = {
             miniapp,
             cdp,
@@ -56,8 +82,13 @@ class MiniappRegistry {
             coverageActive: false,
         };
         cdp.onEvent((event) => this.onEvent(app, event));
-        cdp.onClose(() => this.apps.delete(miniapp.id));
-        miniapp.onClose(() => this.apps.delete(miniapp.id));
+        const removeApp = () => {
+            if (this.apps.get(miniapp.id) === app) {
+                this.apps.delete(miniapp.id);
+            }
+        };
+        cdp.onClose(removeApp);
+        miniapp.onClose(removeApp);
         this.apps.set(miniapp.id, app);
         this.context.logger.info(`miniapp connected: ${miniapp.appId ?? miniapp.id} (${miniapp.target.title})`);
         try {
@@ -71,6 +102,9 @@ class MiniappRegistry {
         }
     }
     async refreshApps() {
+        if (typeof this.context.ensureAttached === "function") {
+            await this.context.ensureAttached();
+        }
         for (const miniapp of this.context.miniapps) {
             if (!this.apps.has(miniapp.id)) {
                 await this.addMiniApp(miniapp);

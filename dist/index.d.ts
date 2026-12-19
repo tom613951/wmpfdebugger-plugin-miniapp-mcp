@@ -1,5 +1,5 @@
-import type { Plugin } from "@wmpfdebugger/plugin-api";
 import { MiniappRegistry } from "./core/registry.js";
-declare const plugin: Plugin;
+import type { LazyPlugin } from "./core/types.js";
+declare const plugin: LazyPlugin;
 export default plugin;
 export { MiniappRegistry };

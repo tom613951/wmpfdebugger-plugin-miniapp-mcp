@@ -5,12 +5,12 @@ import type {
     CdpConnection,
     CdpEvent,
     MiniApp,
-    PluginContext,
 } from "@wmpfdebugger/plugin-api";
 
 import type {
     AppRecord,
     BreakpointInfo,
+    LazyPluginContext,
     PausedFrame,
     RequestInfo,
     ScopeInfo,
@@ -21,20 +21,24 @@ import type {
 } from "./types.js";
 import { asRecord, delay, escapeRegExp, pretty } from "./utils.js";
 export class MiniappRegistry {
-    readonly context: PluginContext;
+    readonly context: LazyPluginContext;
     readonly apps = new Map<string, AppRecord>();
+    private readonly pendingApps = new Map<string, Promise<void>>();
+    private stopped = false;
 
-    constructor(context: PluginContext) {
+    constructor(context: LazyPluginContext) {
         this.context = context;
     }
 
     async start(): Promise<void> {
+        this.stopped = false;
         for (const miniapp of this.context.miniapps) {
             await this.addMiniApp(miniapp);
         }
     }
 
     async stop(): Promise<void> {
+        this.stopped = true;
         for (const app of this.apps.values()) {
             try {
                 app.cdp.close();
@@ -46,9 +50,31 @@ export class MiniappRegistry {
     }
 
     async addMiniApp(miniapp: MiniApp): Promise<void> {
-        if (this.apps.has(miniapp.id)) return;
+        if (this.stopped || this.apps.has(miniapp.id)) return;
+        const existing = this.pendingApps.get(miniapp.id);
+        if (existing !== undefined) {
+            return existing;
+        }
 
+        const task = this.connectMiniApp(miniapp).finally(() => {
+            if (this.pendingApps.get(miniapp.id) === task) {
+                this.pendingApps.delete(miniapp.id);
+            }
+        });
+        this.pendingApps.set(miniapp.id, task);
+        return task;
+    }
+
+    private async connectMiniApp(miniapp: MiniApp): Promise<void> {
         const cdp = await miniapp.connect();
+        if (this.stopped || miniapp.closed || this.apps.has(miniapp.id)) {
+            try {
+                cdp.close();
+            } catch {
+                // ignore close errors during race cleanup
+            }
+            return;
+        }
         const app: AppRecord = {
             miniapp,
             cdp,
@@ -73,8 +99,13 @@ export class MiniappRegistry {
         };
 
         cdp.onEvent((event) => this.onEvent(app, event));
-        cdp.onClose(() => this.apps.delete(miniapp.id));
-        miniapp.onClose(() => this.apps.delete(miniapp.id));
+        const removeApp = () => {
+            if (this.apps.get(miniapp.id) === app) {
+                this.apps.delete(miniapp.id);
+            }
+        };
+        cdp.onClose(removeApp);
+        miniapp.onClose(removeApp);
         this.apps.set(miniapp.id, app);
         this.context.logger.info(
             `miniapp connected: ${miniapp.appId ?? miniapp.id} (${miniapp.target.title})`,
@@ -93,6 +124,9 @@ export class MiniappRegistry {
     }
 
     async refreshApps(): Promise<void> {
+        if (typeof this.context.ensureAttached === "function") {
+            await this.context.ensureAttached();
+        }
         for (const miniapp of this.context.miniapps) {
             if (!this.apps.has(miniapp.id)) {
                 await this.addMiniApp(miniapp);

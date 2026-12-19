@@ -1,4 +1,14 @@
-import type { CdpConnection, MiniApp } from "@wmpfdebugger/plugin-api";
+import type { CdpConnection, MiniApp, Plugin, PluginContext } from "@wmpfdebugger/plugin-api";
+/** Forward-compatible plugin hooks for WMPFDebugger hosts with lazy attach support. */
+export interface LazyPluginContext extends PluginContext {
+    ensureAttached?(): Promise<{
+        readonly pid: number;
+        readonly version: number;
+    }>;
+}
+export interface LazyPlugin extends Plugin {
+    readonly lazyAttach?: boolean;
+}
 export type TargetInfo = {
     targetId: string;
     type: string;

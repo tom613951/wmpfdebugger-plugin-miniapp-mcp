@@ -9,10 +9,30 @@ const index_js_1 = require("./tools/index.js");
 let registry;
 let server;
 let context;
+let tearingDown = false;
+let shutdownRequested = false;
+let onStdinClosed;
+const requestHostShutdown = (reason) => {
+    if (tearingDown || shutdownRequested)
+        return;
+    shutdownRequested = true;
+    context?.logger.info(`${reason}; shutting down WMPFDebugger`);
+    if (process.listenerCount("SIGTERM") > 0) {
+        process.emit("SIGTERM", "SIGTERM");
+        return;
+    }
+    void (async () => {
+        await plugin.teardown?.();
+        process.exit(0);
+    })();
+};
 const plugin = {
     name: "miniapp-mcp",
     apiVersion: 1,
+    lazyAttach: true,
     async setup(pluginContext) {
+        tearingDown = false;
+        shutdownRequested = false;
         context = pluginContext;
         registry = new registry_js_1.MiniappRegistry(pluginContext);
         await registry.start();
@@ -26,9 +46,15 @@ const plugin = {
         const protocolOnClose = transport.onclose;
         transport.onclose = () => {
             protocolOnClose?.();
-            pluginContext.logger.info("MCP transport closed; shutting down WMPFDebugger");
-            setTimeout(() => process.exit(0), 50);
+            requestHostShutdown("MCP transport closed");
         };
+        onStdinClosed = () => requestHostShutdown("MCP stdin closed");
+        process.stdin.once("end", onStdinClosed);
+        process.stdin.once("close", onStdinClosed);
+        if (process.stdin.readableEnded || process.stdin.destroyed) {
+            requestHostShutdown("MCP stdin closed");
+            return;
+        }
         context.logger.info("MCP server listening on stdio");
     },
     async onMiniAppConnected(miniapp) {
@@ -40,6 +66,12 @@ const plugin = {
         }
     },
     async teardown() {
+        tearingDown = true;
+        if (onStdinClosed !== undefined) {
+            process.stdin.off("end", onStdinClosed);
+            process.stdin.off("close", onStdinClosed);
+            onStdinClosed = undefined;
+        }
         await server?.close();
         await registry?.stop();
     },

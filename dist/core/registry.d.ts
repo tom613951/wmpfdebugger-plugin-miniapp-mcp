@@ -1,12 +1,15 @@
-import type { CdpEvent, MiniApp, PluginContext } from "@wmpfdebugger/plugin-api";
-import type { AppRecord, BreakpointInfo, ScriptInfo, TargetInfo } from "./types.js";
+import type { CdpEvent, MiniApp } from "@wmpfdebugger/plugin-api";
+import type { AppRecord, BreakpointInfo, LazyPluginContext, ScriptInfo, TargetInfo } from "./types.js";
 export declare class MiniappRegistry {
-    readonly context: PluginContext;
+    readonly context: LazyPluginContext;
     readonly apps: Map<string, AppRecord>;
-    constructor(context: PluginContext);
+    private readonly pendingApps;
+    private stopped;
+    constructor(context: LazyPluginContext);
     start(): Promise<void>;
     stop(): Promise<void>;
     addMiniApp(miniapp: MiniApp): Promise<void>;
+    private connectMiniApp;
     refreshApps(): Promise<void>;
     allApps(): Promise<AppRecord[]>;
     app(appId?: string): Promise<AppRecord>;

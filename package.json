@@ -14,7 +14,7 @@
   },
   "scripts": {
     "build": "tsc -p .",
-    "test": "npm run build && node test/core-smoke.mjs",
+    "test": "npm run build && node test/core-smoke.mjs && node test/lazy-attach.mjs",
     "prepare": "npm run build",
     "prepack": "npm run build"
   },
